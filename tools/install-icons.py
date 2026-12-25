@@ -8,6 +8,7 @@ READER_ROOT is the mounted internal storage (/mnt/ext1 on the device), e.g.
 MobileRead wiki "Pocketbook Configuration"):
 
   applications/icons/NAME.bmp, NAME_f.bmp      copied from packaging/icons/
+                                               (release zip: applications/icons/)
   system/config/desktop/view.json              adds "U_NAME" app entries (path,
                                                title, icon, focused_icon) and
                                                lists them in the "@Games"
@@ -40,6 +41,17 @@ DEVICE_ROOT = "/mnt/ext1"
 def fail(msg):
     print("install-icons:", msg, file=sys.stderr)
     sys.exit(1)
+
+
+def icon_source():
+    """The icon folder: in the repository, or next to us in the release zip."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    places = [os.path.join(here, "..", "packaging", "icons"), os.path.join(here, "applications", "icons")]
+    files = [f"{name}{suffix}.bmp" for name, _ in APPS for suffix in ("", "_f")]
+    for src in places:
+        if all(os.path.isfile(os.path.join(src, f)) for f in files):
+            return src
+    fail(f"icons not found ({', '.join(files)}); looked in {' and '.join(map(os.path.normpath, places))}")
 
 
 def update_view(path, dry):
@@ -104,20 +116,22 @@ def main():
         print(__doc__)
         return 2
     root, dry = sys.argv[1], "--dry-run" in sys.argv[2:]
-    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "packaging", "icons")
     view = os.path.join(root, "system", "config", "desktop", "view.json")
     if not os.path.isdir(os.path.join(root, "applications")):
         fail(f"{root}: no applications folder (reader not mounted?)")
     if not os.path.isfile(view):
         fail(f"{view} not found; this firmware may not support custom icons")
+    src = icon_source()
     icons = os.path.join(root, "applications", "icons")
     if not dry:
         os.makedirs(icons, exist_ok=True)
     for name, _ in APPS:
         for suffix in ("", "_f"):
             f = f"{name}{suffix}.bmp"
-            if not dry:
-                shutil.copyfile(os.path.join(src, f), os.path.join(icons, f))
+            source, target = os.path.join(src, f), os.path.join(icons, f)
+            # Unzipped onto the reader itself, the icons are already in place.
+            if not dry and not (os.path.exists(target) and os.path.samefile(source, target)):
+                shutil.copyfile(source, target)
     print("icons:", "would copy" if dry else "copied", 2 * len(APPS), "files to applications/icons/")
     for name in OBSOLETE:
         for f in (f"icons/{name}.bmp", f"icons/{name}_f.bmp", f"{name}.app"):
