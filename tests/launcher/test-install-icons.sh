@@ -60,4 +60,31 @@ check "backup not overwritten" '[[ "$(cat "$v.mmiv-backup")" == "$orig" ]]'
 printf '{ broken' >"$v"
 check "invalid view.json is refused and left alone" \
 	'! python3 -I "$root/tools/install-icons.py" "$t" 2>/dev/null && [[ "$(cat "$v")" == "{ broken" ]]'
+# The release zip's shape (tools/make-release.sh): the script at its root, the
+# icons in applications/icons/, no packaging/ folder.
+model_reader() {
+	mkdir -p "$1/applications" "$1/system/config/desktop"
+	printf '%s\n' "$orig" >"$1/system/config/desktop/view.json"
+}
+installed() {
+	cmp -s "$1/applications/icons/mmiv.bmp" "$root/packaging/icons/mmiv.bmp" &&
+		cmp -s "$1/applications/icons/mmiv_f.bmp" "$root/packaging/icons/mmiv_f.bmp" &&
+		grep -q '"U_mmiv"' "$1/system/config/desktop/view.json"
+}
+zip=$t/release
+mkdir -p "$zip/applications/icons"
+cp "$root/tools/install-icons.py" "$zip/"
+cp "$root"/packaging/icons/*.bmp "$zip/applications/icons/"
+model_reader "$t/reader-zip"
+check "runs from the release zip" \
+	'python3 -I "$zip/install-icons.py" "$t/reader-zip" >/dev/null && installed "$t/reader-zip"'
+model_reader "$t/reader-unzipped"
+cp -r "$zip/." "$t/reader-unzipped/"
+check "runs from a zip unpacked onto the reader" \
+	'python3 -I "$t/reader-unzipped/install-icons.py" "$t/reader-unzipped" >/dev/null && installed "$t/reader-unzipped"'
+model_reader "$t/reader-noicons"
+rm "$zip/applications/icons/mmiv_f.bmp"
+check "missing icons are reported before anything changes" \
+	'! python3 -I "$zip/install-icons.py" "$t/reader-noicons" 2>"$t/err" && grep -q "^install-icons: icons not found" "$t/err" &&
+	[[ ! -e $t/reader-noicons/applications/icons && "$(cat "$t/reader-noicons/system/config/desktop/view.json")" == "$orig" ]]'
 exit $fail
